@@ -6,6 +6,7 @@ import requests
 import sqlite3
 import hashlib
 import logging
+from logging.handlers import RotatingFileHandler
 from datetime import datetime, timedelta, timezone
 from dateutil import parser
 
@@ -21,7 +22,6 @@ if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
 FEED_URL = "https://beta.bseindia.com/data/xml/announcements.xml"
 FALLBACK_FEED_URL = "https://www.bseindia.com/corporates/ann.html"
 
-# BSE Separate Storage Files
 DB_FILE = "bse_announcements.db"
 SEEN_JSON_FILE = "bse_seen.json"
 RUN_LOG_FILE = "bse_run_log.txt"
@@ -38,94 +38,43 @@ HEADERS = {
 
 # ===== CATEGORY EMOJI MAPPING =====
 CATEGORY_MAP = {
-    # 🟢 1. Growth & Wins
-    "Dividend": "🎯",
-    "Bonus": "🎯",
-    "Buyback": "🎯",
-    "Capacity addition": "🎯",
-    "Commencement of commercial": "🎯",
-    "Awarding of order": "🎯",
-    "Bagging/Receiving of order": "🎯",
-    "Order Win": "🎯",
-    "Receiving of order": "🎯",
-
-    # 🤝 2. Deals, M&A & Expansion
-    "Acquisition": "🤝",
-    "Amalgamation": "🤝",
-    "Merger": "🤝",
-    "De-merger": "🤝",
-    "Scheme of Arrangement": "🤝",
-    "Sale or disposal": "🤝",
-    "Agreements": "🤝",
-    "MoU": "🤝",
-    "Joint Venture": "🤝",
-    "Tie up": "🤝",
-
-    # 💳 3. Capital, Securities & Debt
-    "Fund Raising": "💳",
-    "Allotment of Securities": "💳",
-    "Issue of Securities": "💳",
-    "ESOP": "💳",
-    "ESOS": "💳",
-    "Credit Rating": "💳",
-    "Redemption": "💳",
-    "Payment of Interest": "💳",
-    "Guarantees": "💳",
-
-    # 👤 4. Board & Leadership Changes
-    "Appointment": "👤",
-    "Change in Director": "👤",
-    "Change in KMP": "👤",
-    "Management": "👤",
-    "Company Secretary": "👤",
-    "Resignation": "👤",
-    "Cessation": "👤",
-    "Auditor": "👤",
-
-    # ⚖️ 5. Legal, Regulatory & Penalties
-    "Litigation": "⚖️",
-    "Dispute": "⚖️",
-    "Action": "⚖️",
-    "Penalty": "⚖️",
-    "Fine": "⚖️",
-    "Insolvency": "⚖️",
-    "CIRP": "⚖️",
-    "Clarification": "⚖️",
-
-    # 🗓️ 6. Meetings & Corporate Dates
-    "Board Meeting": "🗓️",
-    "Outcome of Board Meeting": "🗓️",
-    "General Meeting": "🗓️",
-    "AGM": "🗓️",
-    "EGM": "🗓️",
+    "Dividend": "🎯", "Bonus": "🎯", "Buyback": "🎯",
+    "Capacity addition": "🎯", "Commencement of commercial": "🎯",
+    "Awarding of order": "🎯", "Bagging/Receiving of order": "🎯",
+    "Order Win": "🎯", "Receiving of order": "🎯",
+    "Acquisition": "🤝", "Amalgamation": "🤝", "Merger": "🤝",
+    "De-merger": "🤝", "Scheme of Arrangement": "🤝",
+    "Sale or disposal": "🤝", "Agreements": "🤝", "MoU": "🤝",
+    "Joint Venture": "🤝", "Tie up": "🤝",
+    "Fund Raising": "💳", "Allotment of Securities": "💳",
+    "Issue of Securities": "💳", "ESOP": "💳", "ESOS": "💳",
+    "Credit Rating": "💳", "Redemption": "💳",
+    "Payment of Interest": "💳", "Guarantees": "💳",
+    "Appointment": "👤", "Change in Director": "👤",
+    "Change in KMP": "👤", "Management": "👤",
+    "Company Secretary": "👤", "Resignation": "👤",
+    "Cessation": "👤", "Auditor": "👤",
+    "Litigation": "⚖️", "Dispute": "⚖️", "Action": "⚖️",
+    "Penalty": "⚖️", "Fine": "⚖️", "Insolvency": "⚖️",
+    "CIRP": "⚖️", "Clarification": "⚖️",
+    "Board Meeting": "🗓️", "Outcome of Board Meeting": "🗓️",
+    "General Meeting": "🗓️", "AGM": "🗓️", "EGM": "🗓️",
     "Record Date": "🗓️",
-
-    # ⚡ 7. Price, Volume & Market Activity
-    "Spurt in Volume": "⚡",
-    "Price Movement": "⚡",
-    "Trading Window": "⚡",
-
-    # 📢 8. Investor Relations
-    "Press Release": "📢",
-    "Investor Presentation": "📢",
-    "Analyst": "📢",
-    "Institutional Investor": "📢",
-    "Conference Call": "📢",
-
-    # 📁 9. Routine Compliance & Disclosures
-    "Compliance": "📁",
-    "Governance": "📁",
-    "Security Cover": "📁",
-    "Annual Report": "📁",
-    "Disclosure": "📁",
-    "Closure of Trading Window": "📁",
+    "Spurt in Volume": "⚡", "Price Movement": "⚡", "Trading Window": "⚡",
+    "Press Release": "📢", "Investor Presentation": "📢",
+    "Analyst": "📢", "Institutional Investor": "📢", "Conference Call": "📢",
+    "Compliance": "📁", "Governance": "📁", "Security Cover": "📁",
+    "Annual Report": "📁", "Disclosure": "📁", "Closure of Trading Window": "📁",
 }
 
-# ===== LOGGING =====
+# ===== LOGGING (Max 500 KB rotating) =====
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
-    handlers=[logging.FileHandler("bse_bot.log"), logging.StreamHandler()],
+    handlers=[
+        RotatingFileHandler("bse_bot.log", maxBytes=500_000, backupCount=1),
+        logging.StreamHandler()
+    ],
 )
 logger = logging.getLogger(__name__)
 
@@ -160,11 +109,11 @@ def load_json_set(file_path):
             logger.warning(f"⚠️ Could not load {file_path}: {e}")
     return set()
 
-def save_json_set(file_path, data_set, max_items=2000):
+def save_json_set(file_path, data_set, max_items=1500):
     try:
         data_list = list(data_set)[-max_items:]
         with open(file_path, "w") as f:
-            json.dump(data_list, f, indent=2)
+            json.dump(data_list, f)
     except Exception as e:
         logger.error(f"❌ Failed to save {file_path}: {e}")
 
@@ -226,16 +175,9 @@ class AnnouncementDB:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
                 (
-                    data["guid"],
-                    data["link"],
-                    data["company"],
-                    data["scripcode"],
-                    data["description"],
-                    data["date"],
-                    data["time"],
-                    data["sentiment"],
-                    data["pub_date"],
-                    data["hash"],
+                    data["guid"], data["link"], data["company"], data["scripcode"],
+                    data["description"], data["date"], data["time"], data["sentiment"],
+                    data["pub_date"], data["hash"],
                 ),
             )
             conn.commit()
@@ -245,7 +187,7 @@ class AnnouncementDB:
         finally:
             conn.close()
 
-    def cleanup_old(self, days=30):
+    def cleanup_old(self, days=15):
         conn = sqlite3.connect(self.db_file)
         c = conn.cursor()
         c.execute(
@@ -254,9 +196,11 @@ class AnnouncementDB:
         )
         deleted = c.rowcount
         conn.commit()
+        # Shrink actual .db file size on disk
+        if deleted > 0 or os.path.getsize(self.db_file) > 5_000_000:
+            c.execute("VACUUM")
+            logger.info(f"🧹 Cleaned {deleted} old BSE records & compacted DB size")
         conn.close()
-        if deleted:
-            logger.info(f"🧹 Cleaned up {deleted} old BSE announcements")
         return deleted
 
     def get_total_count(self):
@@ -270,7 +214,6 @@ class AnnouncementDB:
 
 # ===== CATEGORY & SENTIMENT EMOJI HELPERS =====
 def get_category_emoji(description):
-    """Scans description to match appropriate category emoji."""
     if not description:
         return "📄"
     for key, emoji in CATEGORY_MAP.items():
@@ -280,7 +223,6 @@ def get_category_emoji(description):
 
 def sentiment_emoji(company, description):
     text = f"{company} {description}".lower()
-
     BAD = [
         "resignation", "cessation", "insolvency", "litigation", "dispute",
         "default", "delay", "penalt", "fine", "action initiated",
@@ -298,7 +240,6 @@ def sentiment_emoji(company, description):
         "caution", "warning", "update", "clarification", "announcement",
         "postponed", "adjourned", "suspended", "cancelled", "trading window"
     ]
-
     if any(k in text for k in BAD):
         return "🔴"
     if any(k in text for k in WARNING):
@@ -410,6 +351,15 @@ def write_excel(db):
     logger.info(f"📊 Excel updated with {count} announcements")
     return count
 
+def append_trimmed_log(file_path, line, max_lines=500):
+    lines = []
+    if os.path.exists(file_path):
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.readlines()
+    lines.append(line + "\n")
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.writelines(lines[-max_lines:])
+
 
 # ===== MAIN FUNCTION =====
 def main():
@@ -423,9 +373,8 @@ def main():
 
     try:
         db = AnnouncementDB()
-        db.cleanup_old(30)
+        db.cleanup_old(15)
 
-        # Load JSON Seen Tracker
         seen_hashes = load_json_set(SEEN_JSON_FILE)
 
         feed = fetch_feed()
@@ -433,7 +382,6 @@ def main():
             logger.error("❌ Failed to fetch BSE feed")
             return
 
-        # STRICT 6-MINUTE SCANNING WINDOW
         now_ist = datetime.now(IST).replace(tzinfo=None)
         six_ago_ist = now_ist - timedelta(minutes=6)
         logger.info(f"⏰ Window (IST): {six_ago_ist.strftime('%H:%M:%S')} – {now_ist.strftime('%H:%M:%S')}")
@@ -451,7 +399,6 @@ def main():
             if entry_time is None:
                 continue
 
-            # Strict 6-minute filter
             if not (six_ago_ist <= entry_time <= now_ist):
                 continue
 
@@ -523,15 +470,13 @@ def main():
 
             write_excel(db)
 
-        # Save JSON State
         save_json_set(SEEN_JSON_FILE, seen_hashes)
 
         total = db.get_total_count()
         logger.info(
             f"📊 SUMMARY (Last 6 min IST): New={len(new_items)}, Dups={duplicates}, Skipped={skipped}, Total DB={total}"
         )
-        with open(RUN_LOG_FILE, "a") as f:
-            f.write(f"{datetime.now()}: New={len(new_items)}, Dups={duplicates}, Skipped={skipped}\n")
+        append_trimmed_log(RUN_LOG_FILE, f"{datetime.now()}: New={len(new_items)}, Dups={duplicates}, Skipped={skipped}")
 
     except Exception as e:
         logger.error(f"❌ Fatal error: {e}", exc_info=True)
