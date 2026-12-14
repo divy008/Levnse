@@ -7,3 +7,8 @@
 2026-12-14 11:59:52,103 - INFO - 📊 Excel updated with 13 announcements
 2026-12-14 11:59:52,104 - INFO - 📊 SUMMARY (Last 6 min IST): New=13, Dups=15, Skipped=0, Total DB=13
 2026-12-14 11:59:52,108 - INFO - ✅ Done
+2026-12-14 12:50:02,990 - INFO - 🚀 BSE Watch starting at 2026-12-14 12:50:02.990059
+2026-12-14 12:50:02,990 - INFO - 📡 Source: cronjobs.org
+2026-12-14 12:50:02,990 - INFO - ✅ BSE Database initialized
+2026-12-14 12:50:05,303 - ERROR - ❌ Failed to fetch BSE feed
+2026-12-14 12:50:05,304 - INFO - ✅ Done
