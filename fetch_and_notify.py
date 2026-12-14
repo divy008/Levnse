@@ -6,6 +6,7 @@ import requests
 import sqlite3
 import hashlib
 import logging
+from logging.handlers import RotatingFileHandler
 from datetime import datetime, timedelta, timezone
 from dateutil import parser
 
@@ -35,7 +36,6 @@ HEADERS = {
 
 # ===== CATEGORY EMOJI MAPPING =====
 CATEGORY_MAP = {
-    # 🟢 1. Growth & Wins
     "Dividend": "🎯",
     "Bonus": "🎯",
     "Buyback": "🎯",
@@ -47,8 +47,6 @@ CATEGORY_MAP = {
     "Awarding of order(s)/contract(s)-(Sub-para 4-Para B)": "🎯",
     "Bagging/Receiving of orders/contracts": "🎯",
     "Bagging/Receiving of orders/contracts (Sub-para 4-Para B)": "🎯",
-
-    # 🤝 2. Deals, M&A & Expansion
     "Acquisition": "🤝",
     "Acquisition (including agreement to acquire)-XBRL": "🤝",
     "Update-Acquisition (including agreement to acquire)-XBRL": "🤝",
@@ -64,8 +62,6 @@ CATEGORY_MAP = {
     "Agreements (Sub-para 5-Para B)": "🤝",
     "Agreements,Contracts,Arrangements,MOU-XBRL": "🤝",
     "Arrangements for strategic, technical, manufacturing, or marketing tie up": "🤝",
-
-    # 💳 3. Capital, Securities & Debt
     "Alteration Of Capital and Fund Raising-XBRL": "💳",
     "Allotment of Securities": "💳",
     "Issue of Securities": "💳",
@@ -79,8 +75,6 @@ CATEGORY_MAP = {
     "Giving of guarantees or indemnity (Sub-para 11-Para B)": "💳",
     "Statement of utilization of issue proceeds": "💳",
     "ISD for Buyback-Tender Offer": "💳",
-
-    # 👤 4. Board & Leadership Changes
     "Appointment": "👤",
     "Change in Directors/KMP/SMP/Auditor/RTA": "👤",
     "Change in Director(s)": "👤",
@@ -90,8 +84,6 @@ CATEGORY_MAP = {
     "Resignation of Director/KMP/SMP": "👤",
     "Cessation": "👤",
     "Change in Auditors": "👤",
-
-    # ⚖️ 5. Legal, Regulatory & Penalties
     "Pendency of Litigation(s)/dispute(s) or the outcome impacting the Company": "⚖️",
     "Pendency of any litigation(s) or dispute(s)-(Sub-para 8-Para B)": "⚖️",
     "Actions initiated/taken or orders passed-XBRL": "⚖️",
@@ -101,8 +93,6 @@ CATEGORY_MAP = {
     "Corporate Insolvency Resolution Process-XBRL": "⚖️",
     "News Verification": "⚖️",
     "Reply to Clarification- Financial results": "⚖️",
-
-    # 🗓️ 6. Meetings & Corporate Dates
     "Board Meeting Intimation": "🗓️",
     "Outcome of Board Meeting": "🗓️",
     "Outcome of Board Meeting-XBRL": "🗓️",
@@ -111,24 +101,18 @@ CATEGORY_MAP = {
     "Record Date": "🗓️",
     "Record Date Updates": "🗓️",
     "Notice of Unitholder meetings": "🗓️",
-
-    # ⚡ 7. Price, Volume & Market Activity
     "Spurt in Volume": "⚡",
     "Price movement": "⚡",
     "Movement in Units": "⚡",
     "Trading Window": "⚡",
     "Trading Window-XBRL": "⚡",
     "Trading Plan under PIT": "⚡",
-
-    # 📢 8. Investor Relations
     "Press Release": "📢",
     "Investor Presentation": "📢",
     "Analyst/Investor Meet Para A-XBRL": "📢",
     "Analysts/Institutional Investor Meet/Con. Call Updates": "📢",
     "Monthly Business Updates": "📢",
     "Copy of Newspaper Publication": "📢",
-
-    # 📁 9. Routine Compliance & Disclosures
     "Certificate under SEBI (Depositories and Participants) Regulations, 2018": "📁",
     "Quarterly Compliance Report on Corporate governance - within 21 days from the end of the quarter": "📁",
     "Integrated Filing- Governance": "📁",
@@ -158,12 +142,12 @@ CATEGORY_MAP = {
     "Disclosure of all complaints including SCORES complaints received by the InvIT on a quarterly basis": "📁"
 }
 
-# ===== LOGGING =====
+# ===== LOGGING (Max 500 KB rotating) =====
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.FileHandler('bot.log'),
+        RotatingFileHandler('bot.log', maxBytes=500_000, backupCount=1),
         logging.StreamHandler()
     ]
 )
@@ -176,7 +160,6 @@ class FileLock:
 
     def acquire(self):
         if os.path.exists(self.lock_file):
-            # Stale lock older than 5 minutes
             if time.time() - os.path.getmtime(self.lock_file) > 300:
                 os.remove(self.lock_file)
                 return self.acquire()
@@ -213,7 +196,6 @@ class AnnouncementDB:
                 sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
-        # Add pub_date if missing (migration)
         c.execute("PRAGMA table_info(announcements)")
         columns = [row[1] for row in c.fetchall()]
         if 'pub_date' not in columns:
@@ -254,15 +236,17 @@ class AnnouncementDB:
         finally:
             conn.close()
 
-    def cleanup_old(self, days=30):
+    def cleanup_old(self, days=15):
         conn = sqlite3.connect(self.db_file)
         c = conn.cursor()
         c.execute('DELETE FROM announcements WHERE sent_at < datetime("now", ?)', (f'-{days} days',))
         deleted = c.rowcount
         conn.commit()
+        # Shrink actual .db file size on disk
+        if deleted > 0 or os.path.getsize(self.db_file) > 5_000_000:
+            c.execute('VACUUM')
+            logger.info(f"🧹 Cleaned {deleted} old records & compacted DB size")
         conn.close()
-        if deleted:
-            logger.info(f"🧹 Cleaned up {deleted} old announcements")
         return deleted
 
     def get_total_count(self):
@@ -275,7 +259,6 @@ class AnnouncementDB:
 
 # ===== CATEGORY & SENTIMENT EMOJI HELPERS =====
 def get_category_emoji(subject):
-    """Return specific topic emoji based on subject mapping."""
     if not subject:
         return "📄"
     for key, emoji in CATEGORY_MAP.items():
@@ -284,9 +267,7 @@ def get_category_emoji(subject):
     return "📄"
 
 def sentiment_emoji(title, subject, description):
-    """Determine sentiment status emoji."""
     text = f"{title} {subject} {description}".lower()
-
     BAD = [
         "resignation", "cessation", "insolvency", "litigation", "dispute",
         "default", "delay", "penalt", "fine", "action initiated",
@@ -304,7 +285,6 @@ def sentiment_emoji(title, subject, description):
         "caution", "warning", "update", "clarification", "announcement", "press release",
         "postponed", "adjourned", "suspended", "cancelled"
     ]
-
     if any(k in text for k in BAD):
         return "🔴"
     if any(k in text for k in WARNING):
@@ -348,12 +328,11 @@ def create_hash(title, subject, description):
     return hashlib.md5(f"{title}|{subject}|{description}".encode()).hexdigest()
 
 def parse_pub_ist(pub_str):
-    """Parse RSS pub date, assume IST if naive, return naive IST datetime."""
     try:
         dt = parser.parse(pub_str)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=IST)
-        return dt.astimezone(IST).replace(tzinfo=None)  # naive IST
+        return dt.astimezone(IST).replace(tzinfo=None)
     except Exception as e:
         logger.warning(f"Could not parse pub date: {pub_str} – {e}")
         return None
@@ -387,7 +366,7 @@ def fetch_feed():
             time.sleep(5 * attempt)
     return None
 
-# ===== SEND TO GOOGLE SHEETS (via Web App POST) =====
+# ===== SEND TO GOOGLE SHEETS (via Web App POST - UNTOUCHED) =====
 def send_to_google_sheets(new_items, web_app_url):
     """Send new announcements directly to Google Sheets Master Sheet."""
     if not new_items or not web_app_url:
@@ -419,7 +398,7 @@ def send_to_google_sheets(new_items, web_app_url):
         logger.error(f"❌ Error sending to Google Sheets: {e}")
         return False
 
-# ===== WRITE EXCEL (optional) =====
+# ===== WRITE EXCEL =====
 def write_excel(db):
     try:
         from openpyxl import Workbook
@@ -449,6 +428,15 @@ def write_excel(db):
     logger.info(f"📊 Excel updated with {count} today's announcements")
     return count
 
+def append_trimmed_log(file_path, line, max_lines=500):
+    lines = []
+    if os.path.exists(file_path):
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.readlines()
+    lines.append(line + "\n")
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.writelines(lines[-max_lines:])
+
 # ===== MAIN =====
 def main():
     logger.info(f"🚀 NSE Watch starting at {datetime.now()}")
@@ -461,14 +449,13 @@ def main():
 
     try:
         db = AnnouncementDB()
-        db.cleanup_old(30)
+        db.cleanup_old(15)
 
         feed = fetch_feed()
         if feed is None:
             logger.error("❌ Failed to fetch feed")
             return
 
-        # Current time in IST (naive)
         now_ist = datetime.now(IST).replace(tzinfo=None)
         six_ago_ist = now_ist - timedelta(minutes=6)
         logger.info(f"⏰ Window (IST): {six_ago_ist.strftime('%H:%M:%S')} – {now_ist.strftime('%H:%M:%S')}")
@@ -522,22 +509,16 @@ def main():
                 'sentiment': sentiment_emoji(title, subject, desc),
                 'pub_date': pub_iso,
                 'hash': content_hash,
-                'pub': pub   # original published string for Telegram
+                'pub': pub
             }
 
             if db.add_announcement(data):
                 new_items.append(data)
 
-        # Sort oldest first (ascending pub_date)
         new_items.sort(key=lambda x: x['pub_date'])
 
-        # Send Telegram alerts (oldest first)
         if new_items:
             logger.info(f"📤 Sending {len(new_items)} alerts (OLDEST FIRST)...")
-            for i, item in enumerate(new_items[:3]):
-                logger.info(f"  #{i+1} pub_date: {item['pub_date']} – {item['title'][:40]}")
-
-            # Batch in chunks of 10
             batch_size = 10
             for i in range(0, len(new_items), batch_size):
                 batch = new_items[i:i+batch_size]
@@ -557,7 +538,7 @@ def main():
                     send_telegram(msg)
                     time.sleep(0.3)
                 if i + batch_size < len(new_items):
-                    time.sleep(1)  # gap between batches
+                    time.sleep(1)
 
         # Send to Google Sheets (if URL provided)
         if new_items and GOOGLE_SHEETS_WEB_APP_URL:
@@ -565,11 +546,9 @@ def main():
         elif new_items and not GOOGLE_SHEETS_WEB_APP_URL:
             logger.info("ℹ️ GOOGLE_SHEETS_WEB_APP_URL not set, skipping Google Sheets export.")
 
-        # Excel export
         if new_items:
             write_excel(db)
 
-        # Summary
         total = db.get_total_count()
         summary = f"""
 📊 SUMMARY (Last 6 minutes IST):
@@ -580,8 +559,7 @@ def main():
    ⏰ Window: {six_ago_ist.strftime('%H:%M:%S')} – {now_ist.strftime('%H:%M:%S')}
         """
         logger.info(summary)
-        with open(LOG_FILE, "a") as f:
-            f.write(f"{datetime.now()}: New={len(new_items)}, Dups={duplicates}, Skipped={skipped}\n")
+        append_trimmed_log(LOG_FILE, f"{datetime.now()}: New={len(new_items)}, Dups={duplicates}, Skipped={skipped}")
 
     except Exception as e:
         logger.error(f"❌ Fatal error: {e}", exc_info=True)
