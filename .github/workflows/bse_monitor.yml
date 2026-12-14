@@ -1,4 +1,4 @@
-name: BSE Watch - Daily Announcements
+name: NSE & BSE Watch - Daily Announcements
 
 permissions:
   contents: write
@@ -14,8 +14,8 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: bse-watch
-      cancel-in-progress: true
+      group: repo-git-push
+      cancel-in-progress: false
 
     steps:
     - name: Checkout code
@@ -33,6 +33,14 @@ jobs:
       run: |
         pip install feedparser requests openpyxl python-dateutil
 
+    - name: Run NSE Watch Bot
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        GOOGLE_SHEETS_WEB_APP_URL: ${{ secrets.GOOGLE_SHEETS_WEB_APP_URL }}
+      run: |
+        python fetch_and_notify.py
+
     - name: Run BSE Watch Bot
       env:
         TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -41,12 +49,20 @@ jobs:
         python bse_monitor.py
 
     - name: Commit and push changes
-      if: success()
+      if: always()
       run: |
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
-        git add bse_announcements.db bse_announcements.xlsx bse_run_log.txt bse_bot.log || true
+        git add announcements.db announcements.xlsx run_log.txt bse_announcements.db bse_announcements.xlsx bse_run_log.txt bse_seen.json bse_bot.log bot.log || true
         if ! git diff --staged --quiet; then
-          git commit -m "🔄 Auto-update: BSE announcements [skip ci]"
-          git push
+          git commit -m "🔄 Auto-update: NSE & BSE state [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase origin main || true
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Push failed (attempt $i/3), retrying in 10s..."
+            sleep 10
+          done
+          exit 1
         fi
