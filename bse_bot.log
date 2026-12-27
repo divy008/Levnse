@@ -12,3 +12,9 @@
 2026-12-14 12:50:02,990 - INFO - ✅ BSE Database initialized
 2026-12-14 12:50:05,303 - ERROR - ❌ Failed to fetch BSE feed
 2026-12-14 12:50:05,304 - INFO - ✅ Done
+2026-12-27 18:10:51,214 - INFO - 🚀 BSE Watch starting at 2026-12-27 18:10:51.214371
+2026-12-27 18:10:51,214 - INFO - 📡 Source: cronjobs.org
+2026-12-27 18:10:51,215 - INFO - ✅ BSE Database initialized
+2026-12-27 18:10:51,600 - INFO - ⏰ Window (IST): 23:34:51 – 23:40:51
+2026-12-27 18:10:51,604 - INFO - 📊 SUMMARY (Last 6 min IST): New=0, Dups=0, Skipped=0, Total DB=13
+2026-12-27 18:10:51,605 - INFO - ✅ Done
